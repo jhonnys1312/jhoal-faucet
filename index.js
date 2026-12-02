@@ -1313,6 +1313,8 @@ app.post('/mines/cashout', requireAuth, async (req, res) => {
 
 // ==== BOTS TELEGRAM ====
 let bot = null;
+let supportBot = null;
+ 
 if (BOT_TOKEN) {
   bot = new TelegramBot(BOT_TOKEN, { polling: true });
   bot.setChatMenuButton({ menu_button: { type: 'web_app', text: '🏛 Jugar Faucet', web_app: { url: MINI_APP_URL } } });
@@ -1330,6 +1332,38 @@ if (BOT_TOKEN) {
   });
 }
 
+if (SUPPORT_BOT_TOKEN) {
+  supportBot = new TelegramBot(SUPPORT_BOT_TOKEN, { polling: true });
+
+  supportBot.on('message', async (msg) => {
+    const chatId = msg.chat.id;
+    const text = msg.text || '';
+
+    // Si el mensaje viene de tu chat de soporte, lo reenviamos al usuario
+    if (String(chatId) === String(SUPPORT_CHAT_ID) && msg.reply_to_message && msg.reply_to_message.text) {
+  const match = msg.reply_to_message.text.match(/ID: `?([\d]+)`?/);
+      if (match && match[1]) {
+        const targetUserId = match[1];
+        try {
+          await supportBot.sendMessage(targetUserId, `👨‍💻 *Soporte:*\n\n${text}`, { parse_mode: 'Markdown' });
+        } catch (e) { console.error('Error enviando respuesta:', e.message); }
+      }
+    } 
+    // Si el mensaje viene de un usuario normal, lo reenviamos a ti
+    else if (String(chatId) !== String(SUPPORT_CHAT_ID)) {
+      try {
+        await supportBot.sendMessage(
+          SUPPORT_CHAT_ID,
+          `📩 *Nuevo mensaje de soporte*\n\n👤 De: ${msg.from.first_name || 'Usuario'}\n🆔 ID: \`${chatId}\`\n\n💬 Mensaje: ${text}`,
+          { parse_mode: 'Markdown' }
+        );
+      } catch (e) {
+        console.error('Error reenviando a soporte:', e.message);
+      }
+    }
+  });
+  console.log('✅ Bot de soporte iniciado correctamente');
+}
 // ==== SERVIDOR ====
 app.listen(process.env.PORT || 3000, () => {
   console.log('Servidor corriendo en puerto', process.env.PORT || 3000);
