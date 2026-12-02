@@ -1331,26 +1331,16 @@ if (BOT_TOKEN) {
     bot.sendMessage(chatId, '⚱ *HORUS FAUCET*\n\n¡Bienvenido, ' + (msg.from.first_name || 'guerrero') + '!\n\n👉 Toca abajo para empezar.', { parse_mode: 'Markdown', reply_markup: { inline_keyboard: [[{ text: '🏛 Abrir Horus Faucet', web_app: { url: MINI_APP_URL } }]] } });
   });
 }
-
 if (SUPPORT_BOT_TOKEN) {
   supportBot = new TelegramBot(SUPPORT_BOT_TOKEN, { polling: true });
 
+  // 1. Escuchar mensajes de usuarios normales (para reenviarlos a ti)
   supportBot.on('message', async (msg) => {
     const chatId = msg.chat.id;
     const text = msg.text || '';
 
-    // Si el mensaje viene de tu chat de soporte, lo reenviamos al usuario
-    if (String(chatId) === String(SUPPORT_CHAT_ID) && msg.reply_to_message && msg.reply_to_message.text) {
-  const match = msg.reply_to_message.text.match(/ID: `?([\d]+)`?/);
-      if (match && match[1]) {
-        const targetUserId = match[1];
-        try {
-          await supportBot.sendMessage(targetUserId, `👨‍💻 *Soporte:*\n\n${text}`, { parse_mode: 'Markdown' });
-        } catch (e) { console.error('Error enviando respuesta:', e.message); }
-      }
-    } 
-    // Si el mensaje viene de un usuario normal, lo reenviamos a ti
-    else if (String(chatId) !== String(SUPPORT_CHAT_ID)) {
+    // Si el mensaje NO viene del chat de soporte (es un usuario), lo reenviamos a ti
+    if (String(chatId) !== String(SUPPORT_CHAT_ID)) {
       try {
         await supportBot.sendMessage(
           SUPPORT_CHAT_ID,
@@ -1362,8 +1352,32 @@ if (SUPPORT_BOT_TOKEN) {
       }
     }
   });
+
+  // 2. Escuchar el comando /reply (para responder a los usuarios)
+  supportBot.onText(/\/reply (\d+) (.+)/, async (msg, match) => {
+    const adminChatId = msg.chat.id;
+    
+    // Seguridad: Solo tú (el admin) puedes usar este comando
+    if (String(adminChatId) !== String(SUPPORT_CHAT_ID)) return;
+
+    const targetUserId = match[1]; // El ID del usuario
+    const replyText = match[2];    // El texto de la respuesta
+
+    try {
+      await supportBot.sendMessage(targetUserId, `👨‍💻 *Soporte:*\n\n${replyText}`, { parse_mode: 'Markdown' });
+      
+      // Confirmación para ti
+      await supportBot.sendMessage(adminChatId, `✅ Respuesta enviada al usuario ${targetUserId}`, { reply_to_message_id: msg.message_id });
+    } catch (e) {
+      console.error('Error enviando respuesta:', e.message);
+      // Si falla, te avisa a ti con el error exacto
+      await supportBot.sendMessage(adminChatId, `❌ Error al enviar a ${targetUserId}: ${e.message}`, { reply_to_message_id: msg.message_id });
+    }
+  });
+
   console.log('✅ Bot de soporte iniciado correctamente');
 }
+
 // ==== SERVIDOR ====
 app.listen(process.env.PORT || 3000, () => {
   console.log('Servidor corriendo en puerto', process.env.PORT || 3000);
