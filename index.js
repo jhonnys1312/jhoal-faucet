@@ -1545,19 +1545,30 @@ app.get('/social/feed', requireAuth, async (req, res) => {
     if (error) throw error;
     const ids = (posts || []).map(p => String(p.user_id));
     const postIds = (posts || []).map(p => p.id);
-    const [{ data: profiles, error: pe }, { data: likes, error: le }, { data: comments, error: ce }, { data: myLikes, error: me }] = await Promise.all([
+    const [{ data: profiles, error: pe }, { data: likes, error: le }, { data: comments, error: ce }, { data: myLikes, error: me }, { data: gifts, error: ge }] = await Promise.all([
       ids.length ? supabase.from('social_profiles').select('user_id,display_name,avatar_url').in('user_id', ids) : Promise.resolve({ data: [], error: null }),
       postIds.length ? supabase.from('social_likes').select('post_id').in('post_id', postIds) : Promise.resolve({ data: [], error: null }),
       postIds.length ? supabase.from('social_comments').select('post_id').in('post_id', postIds) : Promise.resolve({ data: [], error: null }),
-      postIds.length ? supabase.from('social_likes').select('post_id').eq('user_id', req.userId).in('post_id', postIds) : Promise.resolve({ data: [], error: null })
+      postIds.length ? supabase.from('social_likes').select('post_id').eq('user_id', req.userId).in('post_id', postIds) : Promise.resolve({ data: [], error: null }),
+      // Solo se consultan regalos asociados a las publicaciones visibles.
+      // select('*') permite respetar el nombre de importe usado por la tabla actual.
+      postIds.length ? supabase.from('social_gifts').select('*').in('post_id', postIds) : Promise.resolve({ data: [], error: null })
     ]);
-    if (pe || le || ce || me) throw pe || le || ce || me;
+    if (pe || le || ce || me || ge) throw pe || le || ce || me || ge;
     const profileMap = new Map((profiles || []).map(p => [String(p.user_id), p]));
-    const likeCounts = new Map(), commentCounts = new Map();
+    const likeCounts = new Map(), commentCounts = new Map(), giftTotals = new Map();
     for (const x of likes || []) likeCounts.set(String(x.post_id), (likeCounts.get(String(x.post_id)) || 0) + 1);
     for (const x of comments || []) commentCounts.set(String(x.post_id), (commentCounts.get(String(x.post_id)) || 0) + 1);
+    // El total mostrado es lo que recibieron los creadores después del 10% HORUS.
+    for (const gift of gifts || []) {
+      const key = String(gift.post_id);
+      const gross = Number(gift.gross_amount ?? gift.amount ?? gift.jhoal_amount ?? 0);
+      if (!Number.isFinite(gross) || gross <= 0 || !gift.post_id) continue;
+      const net = Math.round((gross * 0.90 + Number.EPSILON) * 100) / 100;
+      giftTotals.set(key, Math.round(((giftTotals.get(key) || 0) + net + Number.EPSILON) * 100) / 100);
+    }
     const liked = new Set((myLikes || []).map(x => String(x.post_id)));
-    res.json({ success: true, posts: (posts || []).map(p => ({ ...p, creator: socialSafeProfile(profileMap.get(String(p.user_id))), likes: likeCounts.get(String(p.id)) || 0, comments: commentCounts.get(String(p.id)) || 0, likedByMe: liked.has(String(p.id)) })) });
+    res.json({ success: true, posts: (posts || []).map(p => ({ ...p, creator: socialSafeProfile(profileMap.get(String(p.user_id))), likes: likeCounts.get(String(p.id)) || 0, comments: commentCounts.get(String(p.id)) || 0, giftTotal: giftTotals.get(String(p.id)) || 0, likedByMe: liked.has(String(p.id)) })) });
   } catch (e) { socialError(res, e); }
 });
 
