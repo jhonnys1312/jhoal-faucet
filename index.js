@@ -1545,16 +1545,17 @@ app.get('/social/feed', requireAuth, async (req, res) => {
     if (error) throw error;
     const ids = (posts || []).map(p => String(p.user_id));
     const postIds = (posts || []).map(p => p.id);
-    const [{ data: profiles, error: pe }, { data: likes, error: le }, { data: comments, error: ce }, { data: myLikes, error: me }, { data: gifts, error: ge }] = await Promise.all([
+    const [{ data: profiles, error: pe }, { data: likes, error: le }, { data: comments, error: ce }, { data: myLikes, error: me }, { data: gifts, error: ge }, { data: myFollows, error: fe }] = await Promise.all([
       ids.length ? supabase.from('social_profiles').select('user_id,display_name,avatar_url').in('user_id', ids) : Promise.resolve({ data: [], error: null }),
       postIds.length ? supabase.from('social_likes').select('post_id').in('post_id', postIds) : Promise.resolve({ data: [], error: null }),
       postIds.length ? supabase.from('social_comments').select('post_id').in('post_id', postIds) : Promise.resolve({ data: [], error: null }),
       postIds.length ? supabase.from('social_likes').select('post_id').eq('user_id', req.userId).in('post_id', postIds) : Promise.resolve({ data: [], error: null }),
       // Solo se consultan regalos asociados a las publicaciones visibles.
       // select('*') permite respetar el nombre de importe usado por la tabla actual.
-      postIds.length ? supabase.from('social_gifts').select('*').in('post_id', postIds) : Promise.resolve({ data: [], error: null })
+      postIds.length ? supabase.from('social_gifts').select('*').in('post_id', postIds) : Promise.resolve({ data: [], error: null }),
+      ids.length ? supabase.from('social_follows').select('following_id').eq('follower_id', req.userId).in('following_id', ids) : Promise.resolve({ data: [], error: null })
     ]);
-    if (pe || le || ce || me || ge) throw pe || le || ce || me || ge;
+    if (pe || le || ce || me || ge || fe) throw pe || le || ce || me || ge || fe;
     const profileMap = new Map((profiles || []).map(p => [String(p.user_id), p]));
     const likeCounts = new Map(), commentCounts = new Map(), giftTotals = new Map();
     for (const x of likes || []) likeCounts.set(String(x.post_id), (likeCounts.get(String(x.post_id)) || 0) + 1);
@@ -1568,7 +1569,8 @@ app.get('/social/feed', requireAuth, async (req, res) => {
       giftTotals.set(key, Math.round(((giftTotals.get(key) || 0) + net + Number.EPSILON) * 100) / 100);
     }
     const liked = new Set((myLikes || []).map(x => String(x.post_id)));
-    res.json({ success: true, posts: (posts || []).map(p => ({ ...p, creator: socialSafeProfile(profileMap.get(String(p.user_id))), likes: likeCounts.get(String(p.id)) || 0, comments: commentCounts.get(String(p.id)) || 0, giftTotal: giftTotals.get(String(p.id)) || 0, likedByMe: liked.has(String(p.id)) })) });
+    const following = new Set((myFollows || []).map(x => String(x.following_id)));
+    res.json({ success: true, posts: (posts || []).map(p => ({ ...p, creator: socialSafeProfile(profileMap.get(String(p.user_id))), likes: likeCounts.get(String(p.id)) || 0, comments: commentCounts.get(String(p.id)) || 0, giftTotal: giftTotals.get(String(p.id)) || 0, likedByMe: liked.has(String(p.id)), followingByMe: following.has(String(p.user_id)) })) });
   } catch (e) { socialError(res, e); }
 });
 // Publicaciones del usuario autenticado.
