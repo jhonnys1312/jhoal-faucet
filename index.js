@@ -1666,9 +1666,24 @@ app.post('/social/gifts', requireAuth, async (req, res) => {
 
 app.get('/social/gifts/history', requireAuth, async (req, res) => {
   try {
-    const { data, error } = await supabase.from('social_gifts').select('*').or(`sender_id.eq.${req.userId},creator_id.eq.${req.userId}`).order('created_at', { ascending: false }).limit(100);
+    const currentUserId = String(req.userId);
+    const { data, error } = await supabase.from('social_gifts').select('*')
+      .or(`sender_id.eq.${currentUserId},creator_id.eq.${currentUserId}`)
+      .order('created_at', { ascending: false }).limit(100);
     if (error) throw error;
-    res.json({ success: true, gifts: data || [] });
+    const rows = data || [];
+    const profileIds = [...new Set(rows.flatMap(g => [String(g.sender_id), String(g.creator_id)]).filter(Boolean))];
+    const { data: profiles, error: profileError } = profileIds.length
+      ? await supabase.from('social_profiles').select('user_id,display_name,avatar_url').in('user_id', profileIds)
+      : { data: [], error: null };
+    if (profileError) throw profileError;
+    const profileMap = new Map((profiles || []).map(p => [String(p.user_id), socialSafeProfile(p)]));
+    const gifts = rows.map(g => ({
+      ...g,
+      senderProfile: profileMap.get(String(g.sender_id)) || null,
+      creatorProfile: profileMap.get(String(g.creator_id)) || null
+    }));
+    res.json({ success: true, currentUserId, gifts });
   } catch (e) { socialError(res, e); }
 });
 
