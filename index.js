@@ -1647,7 +1647,7 @@ app.post('/social/gifts', requireAuth, async (req, res) => {
     const postId = req.body.postId == null ? null : req.body.postId;
     if (!creatorId || creatorId === String(req.userId)) return res.status(400).json({ success: false, error: 'No puedes enviarte regalos a ti mismo' });
     if (!SOCIAL_GIFT_AMOUNTS.has(amount)) return res.status(400).json({ success: false, error: 'Cantidad de regalo no permitida' });
-    if (!/^[A-Za-z0-9_-]{12,100}$/.test(requestId)) return res.status(400).json({ success: false, error: 'requestId inválido' });
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) return res.status(400).json({ success: false, error: 'Identificador de propina inválido. Actualiza HORUS SOCIAL e inténtalo nuevamente.' });
     const { data: result, error } = await supabase.rpc('social_send_gift', {
       p_sender_id: String(req.userId), p_creator_id: creatorId,
       p_amount: amount, p_request_id: requestId, p_post_id: postId
