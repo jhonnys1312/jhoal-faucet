@@ -1431,9 +1431,11 @@ app.get('/social/me', requireAuth, async (req, res) => {
       supabase.from('social_follows').select('id', { count: 'exact', head: true }).eq('following_id', req.userId),
       supabase.from('social_follows').select('id', { count: 'exact', head: true }).eq('follower_id', req.userId)
     ]);
-    const { data: balance, error: balanceError } = await supabase.from('users_balance').select('balance').eq('user_id', req.userId).single();
-    if (balanceError) throw balanceError;
-    res.json({ success: true, profile: socialSafeProfile(profile), stats: { posts: posts || 0, followers: followers || 0, following: following || 0 }, jhoalBalance: Number(balance?.balance || 0) });
+    // Usa el mismo resolvedor de cuenta que utiliza /balance-game para respetar
+    // cuentas vinculadas y mostrar exactamente el saldo JHOAL de la Faucet.
+    const gameUser = await getUser(String(req.userId));
+    const jhoalBalance = Number(gameUser?.balance || 0);
+    res.json({ success: true, profile: socialSafeProfile(profile), stats: { posts: posts || 0, followers: followers || 0, following: following || 0 }, jhoalBalance });
   } catch (e) { socialError(res, e); }
 });
 
@@ -1643,11 +1645,14 @@ app.post('/social/gifts', requireAuth, async (req, res) => {
   try {
     const creatorId = String(req.body.creatorId || '');
     const amount = Number(req.body.amount);
-    const requestId = String(req.body.requestId || '').trim();
+    const suppliedRequestId = String(req.body.requestId || '').trim();
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    // Clientes antiguos/caché pueden enviar gift_...; normalizamos en servidor
+    // porque la columna request_id de Supabase es UUID.
+    const requestId = uuidPattern.test(suppliedRequestId) ? suppliedRequestId : crypto.randomUUID();
     const postId = req.body.postId == null ? null : req.body.postId;
     if (!creatorId || creatorId === String(req.userId)) return res.status(400).json({ success: false, error: 'No puedes enviarte regalos a ti mismo' });
     if (!SOCIAL_GIFT_AMOUNTS.has(amount)) return res.status(400).json({ success: false, error: 'Cantidad de regalo no permitida' });
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId)) return res.status(400).json({ success: false, error: 'Identificador de propina inválido. Actualiza HORUS SOCIAL e inténtalo nuevamente.' });
     const { data: result, error } = await supabase.rpc('social_send_gift', {
       p_sender_id: String(req.userId), p_creator_id: creatorId,
       p_amount: amount, p_request_id: requestId, p_post_id: postId
