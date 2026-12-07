@@ -1385,7 +1385,7 @@ if (SUPPORT_BOT_TOKEN) {
 const SOCIAL_BUCKET = 'horus-social';
 const SOCIAL_ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/webm']);
 const SOCIAL_MAX_FILE_BYTES = 50 * 1024 * 1024;
-const SOCIAL_GIFT_AMOUNTS = new Set([10, 50, 100, 500, 1000]);
+const SOCIAL_GIFT_AMOUNTS = new Set([1, 3, 5, 10, 20]);
 
 function socialError(res, error, status = 500) {
   console.error('[HORUS SOCIAL]', error?.message || error);
