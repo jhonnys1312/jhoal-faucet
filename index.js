@@ -1571,6 +1571,110 @@ app.get('/social/feed', requireAuth, async (req, res) => {
     res.json({ success: true, posts: (posts || []).map(p => ({ ...p, creator: socialSafeProfile(profileMap.get(String(p.user_id))), likes: likeCounts.get(String(p.id)) || 0, comments: commentCounts.get(String(p.id)) || 0, giftTotal: giftTotals.get(String(p.id)) || 0, likedByMe: liked.has(String(p.id)) })) });
   } catch (e) { socialError(res, e); }
 });
+// Publicaciones del usuario autenticado.
+// Permite recorrer publicaciones antiguas mediante paginación.
+app.get('/social/my-posts', requireAuth, async (req, res) => {
+  try {
+    const limit = Math.min(30, Math.max(1, Number(req.query.limit) || 15));
+    const before = req.query.before;
+
+    let query = supabase
+      .from('social_posts')
+      .select('id,user_id,media_url,media_type,description,created_at')
+      .eq('user_id', req.userId)
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (before) query = query.lt('created_at', before);
+
+    const { data: posts, error } = await query;
+    if (error) throw error;
+
+    const postIds = (posts || []).map(p => p.id);
+
+    const [
+      { data: profile, error: pe },
+      { data: likes, error: le },
+      { data: comments, error: ce },
+      { data: myLikes, error: me },
+      { data: gifts, error: ge }
+    ] = await Promise.all([
+      supabase.from('social_profiles')
+        .select('user_id,display_name,avatar_url,bio')
+        .eq('user_id', req.userId)
+        .maybeSingle(),
+
+      postIds.length
+        ? supabase.from('social_likes').select('post_id').in('post_id', postIds)
+        : Promise.resolve({ data: [], error: null }),
+
+      postIds.length
+        ? supabase.from('social_comments').select('post_id').in('post_id', postIds)
+        : Promise.resolve({ data: [], error: null }),
+
+      postIds.length
+        ? supabase.from('social_likes').select('post_id')
+            .eq('user_id', req.userId).in('post_id', postIds)
+        : Promise.resolve({ data: [], error: null }),
+
+      postIds.length
+        ? supabase.from('social_gifts').select('*').in('post_id', postIds)
+        : Promise.resolve({ data: [], error: null })
+    ]);
+
+    if (pe || le || ce || me || ge) throw pe || le || ce || me || ge;
+
+    const likeCounts = new Map();
+    const commentCounts = new Map();
+    const giftTotals = new Map();
+
+    for (const x of likes || []) {
+      const id = String(x.post_id);
+      likeCounts.set(id, (likeCounts.get(id) || 0) + 1);
+    }
+
+    for (const x of comments || []) {
+      const id = String(x.post_id);
+      commentCounts.set(id, (commentCounts.get(id) || 0) + 1);
+    }
+
+    for (const gift of gifts || []) {
+      const id = String(gift.post_id);
+      const gross = Number(
+        gift.gross_amount ?? gift.amount ?? gift.jhoal_amount ?? 0
+      );
+
+      if (!Number.isFinite(gross) || gross <= 0 || !gift.post_id) continue;
+
+      const net = Math.round((gross * 0.90 + Number.EPSILON) * 100) / 100;
+      giftTotals.set(
+        id,
+        Math.round(((giftTotals.get(id) || 0) + net + Number.EPSILON) * 100) / 100
+      );
+    }
+
+    const liked = new Set((myLikes || []).map(x => String(x.post_id)));
+    const creator = socialSafeProfile(profile);
+
+    res.json({
+      success: true,
+      posts: (posts || []).map(p => ({
+        ...p,
+        creator,
+        likes: likeCounts.get(String(p.id)) || 0,
+        comments: commentCounts.get(String(p.id)) || 0,
+        giftTotal: giftTotals.get(String(p.id)) || 0,
+        likedByMe: liked.has(String(p.id))
+      })),
+      hasMore: (posts || []).length === limit,
+      nextBefore: (posts || []).length
+        ? posts[posts.length - 1].created_at
+        : null
+    });
+  } catch (e) {
+    socialError(res, e);
+  }
+});
 
 app.get('/social/profile/:userId', requireAuth, async (req, res) => {
   try {
