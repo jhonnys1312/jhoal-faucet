@@ -361,13 +361,13 @@ function validateInitData(initData) {
     const dataCheckString = dataCheckArr.join('\n');
     const secretKey = crypto.createHmac('sha256', 'WebAppData').update(BOT_TOKEN).digest();
     const calculatedHash = crypto.createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
-
+    
     if (calculatedHash !== hash) return null;
-
+    
     // ⚠️ LÍNEA MODIFICADA: Eliminamos la validación estricta de 24 horas
     // const authDate = parseInt(params.get('auth_date') || '0');
     // if (Math.floor(Date.now() / 1000) - authDate > 86400) return null;
-
+    
     const userJson = params.get('user');
     if (!userJson) return null;
     const userObj = JSON.parse(userJson);
@@ -404,20 +404,21 @@ async function findOrCreateUserByIdentity({ telegramId, googleId, email, name })
     const { data: oldData } = await supabase.from('users_balance').select('*').eq('user_id', String(telegramId)).maybeSingle();
     if (oldData) return oldData;
   }
-
+  
   // 3. Buscar por google_id
   if (googleId) {
     const { data } = await supabase.from('users_balance').select('*').eq('google_id', googleId).maybeSingle();
     if (data) return data;
   }
-
+  
   // 4. Buscar por email
   if (email) {
     const { data } = await supabase.from('users_balance').select('*').eq('email', email).maybeSingle();
     if (data) return data;
   }
 
-  // 5. Crear nuevo usuario si no existe  const userId = telegramId ? String(telegramId) : (googleId ? 'g_' + googleId : 'u_' + crypto.randomBytes(8).toString('hex'));
+  // 5. Crear nuevo usuario si no existe
+  const userId = telegramId ? String(telegramId) : (googleId ? 'g_' + googleId : 'u_' + crypto.randomBytes(8).toString('hex'));
   const insertData = {
     user_id: userId,
     balance: 0,
@@ -465,7 +466,7 @@ async function requireAuth(req, res, next) {
 app.post('/auth/google', async (req, res) => {
   try {
     if (!googleClient) return res.status(500).json({ error: 'GOOGLE_CLIENT_ID no configurado' });
-
+    
     const { credential, linkToTelegramId } = req.body;
     if (!credential) return res.status(400).json({ error: 'Falta credential' });
 
@@ -717,7 +718,7 @@ async function otorgarRecompensaReferido(referrerId, referredId) {
     const referrer = await ensureUser(referrerId);
     await supabase.from('users_balance').update({ balance: parseFloat(referrer.balance || 0) + REFERRAL_REWARD }).eq('user_id', referrerId);
     await addHistory(referrerId, 'referral_reward', REFERRAL_REWARD, '🎁 Recompensa por referido', null, null);
-
+    
     // 6. PAGAR AL REFERIDO (El nuevo cambio)
     await supabase.from('users_balance').update({ balance: parseFloat(referido.balance || 0) + REFERRAL_REWARD }).eq('user_id', referredId);
     await addHistory(referredId, 'referral_reward', REFERRAL_REWARD, '🎁 Bono por unirte con un link', null, null);
@@ -948,10 +949,10 @@ app.post('/verify-deposit', requireAuth, async (req, res) => {
     const tx = await p.getTransaction(txHash); const receipt = await p.getTransactionReceipt(txHash);
     if (!tx || !receipt || receipt.status !== 1) { releaseLock(lockKey); return res.status(400).json({ error: '❌ TX no encontrada o fallida' }); }
     if (!tx.to || tx.to.toLowerCase() !== TOKEN_ADDRESS.toLowerCase()) { releaseLock(lockKey); return res.status(400).json({ error: '❌ No es del token JHOAL' }); }
-
+    
     const iface = new ethers.Interface(['function transfer(address to, uint256 amount) returns (bool)']);
     let decoded; try { decoded = iface.parseTransaction({ data: tx.data }); } catch (e) { releaseLock(lockKey); return res.status(400).json({ error: '❌ Error decodificando' }); }
-
+    
     if (decoded.args.to.toLowerCase() !== user.deposit_address.toLowerCase()) { releaseLock(lockKey); return res.status(400).json({ error: '❌ Destino incorrecto' }); }
     const amount = parseFloat(ethers.formatUnits(decoded.args.amount, 18));
     if (amount <= 0) { releaseLock(lockKey); return res.status(400).json({ error: '❌ Monto inválido' }); }
@@ -1029,7 +1030,7 @@ app.post('/bet', requireAuth, async (req, res) => {
     if (!verifyResult.success) { releaseLock(lockKey); return res.status(403).json({ error: 'HCAPTCHA_FAILED' }); }
     userVerifiedCaptcha.set(req.userId, Date.now()); userDiceBetCounters.set(req.userId, 0); userDiceCaptchaThresholds.delete(req.userId);
   } else userDiceBetCounters.set(req.userId, currentCount + 1);
-
+  
   try {
     const user = await ensureUser(req.userId);
     if (parseFloat(user.balance) < amount) { releaseLock(lockKey); return res.status(400).json({ error: 'Saldo insuficiente' }); }
@@ -1060,14 +1061,14 @@ app.post('/withdraw', requireAuth, async (req, res) => {
     if (recent && Math.floor(Date.now() / 1000) - recent.created_at < WITHDRAW_COOLDOWN) { releaseLock(lockKey); return res.status(429).json({ error: '⏳ Espera entre retiros' }); }
     const user = await ensureUser(req.userId);
     if (parseFloat(user.balance) < amount) { releaseLock(lockKey); return res.status(400).json({ error: 'Saldo insuficiente' }); }
-
+    
     const { error: updErr } = await supabase.from('users_balance').update({ balance: parseFloat(user.balance) - amount, total_withdrawn: parseFloat(user.total_withdrawn || 0) + amount }).eq('user_id', req.userId).gte('balance', amount);
     if (updErr) { releaseLock(lockKey); return res.status(400).json({ error: 'Error de saldo o retiro duplicado' }); }
-
+    
     let tx;
     try { tx = await txToken.transfer(userWallet, ethers.parseUnits(amount.toString(), 18)); await tx.wait(); }
     catch (txErr) { await supabase.from('users_balance').update({ balance: parseFloat(user.balance), total_withdrawn: parseFloat(user.total_withdrawn || 0) }).eq('user_id', req.userId); releaseLock(lockKey); return res.status(500).json({ error: 'Error TX: ' + txErr.message }); }
-
+    
     await supabase.from('withdrawals').insert({ user_id: req.userId, wallet: userWallet, amount, tx_hash: tx.hash, created_at: Math.floor(Date.now() / 1000) });
     await addHistory(req.userId, 'withdraw', -amount, 'Retiro a wallet', null, tx.hash);
     releaseLock(lockKey);
@@ -1097,12 +1098,12 @@ app.post('/buy-skill', requireAuth, async (req, res) => {
     if (parseFloat(user.balance || 0) < price) { releaseLock(lockKey); return res.status(400).json({ error: `Saldo insuficiente (${price} JHOAL)` }); }
     const { data: existing } = await supabase.from('user_skills').select('*').eq('user_id', req.userId).maybeSingle();
     if (level <= (existing ? (existing[`${skillType}_level`] || 0) : 0)) { releaseLock(lockKey); return res.status(400).json({ error: 'Ya tienes esta skill' }); }
-
+    
     await supabase.from('users_balance').update({ balance: parseFloat(user.balance) - price }).eq('user_id', req.userId);
-
+    
     if (existing) await supabase.from('user_skills').update({ [`${skillType}_level`]: level, updated_at: Math.floor(Date.now() / 1000) }).eq('user_id', req.userId);
     else await supabase.from('user_skills').insert({ user_id: req.userId, ataque_level: skillType === 'ataque' ? level : 0, defensa_level: skillType === 'defensa' ? level : 0, iman_level: skillType === 'iman' ? level : 0, updated_at: Math.floor(Date.now() / 1000) });
-
+    
     await addHistory(req.userId, 'skill_purchase', -price, `🛒 Compra: ${SKILL_NAMES[skillType][level]}`, null, null);
     releaseLock(lockKey);
     res.json({ success: true, message: `✅ ¡${SKILL_NAMES[skillType][level]} comprada!`, newBalance: parseFloat(user.balance) - price });
@@ -1120,7 +1121,7 @@ app.post('/buy-plant', requireAuth, async (req, res) => {
     const { count } = await supabase.from('plants').select('*', { count: 'exact', head: true }).eq('user_id', req.userId);
     if (count >= MAX_PLANTS) { releaseLock(lockKey); return res.status(400).json({ error: 'Máximo ' + MAX_PLANTS + ' plantas' }); }
     if (parseFloat(user.balance) < PLANT_LEVELS[level].price) { releaseLock(lockKey); return res.status(400).json({ error: 'Saldo insuficiente' }); }
-
+    
     await supabase.from('users_balance').update({ balance: parseFloat(user.balance) - PLANT_LEVELS[level].price, plant_buy_cooldown_until: nowSec + BUY_COOLDOWN }).eq('user_id', req.userId);
     await supabase.from('plants').insert({ user_id: req.userId, level, status: 'dry', created_at: nowSec, moon_multiplier: 1 });
     await addHistory(req.userId, 'plant_buy', -PLANT_LEVELS[level].price, 'Compraste planta ' + PLANT_LEVELS[level].name, null, null);
@@ -1140,7 +1141,7 @@ app.post('/water-plant', requireAuth, async (req, res) => {
     if (status.status !== 'dry' && status.status !== 'rotten') { releaseLock(lockKey); return res.status(400).json({ error: 'No necesita agua' }); }
     const user = await ensureUser(req.userId); const level = PLANT_LEVELS[plant.level];
     if (parseFloat(user.balance) < level.waterCost) { releaseLock(lockKey); return res.status(400).json({ error: 'Saldo insuficiente' }); }
-
+    
     const now = Math.floor(Date.now() / 1000); const moonMult = moonState.active ? MOON_GROWTH_MULTIPLIER : 1;
     await supabase.from('users_balance').update({ balance: parseFloat(user.balance) - level.waterCost }).eq('user_id', req.userId);
     await supabase.from('plants').update({ last_watered: now, status: 'growing', moon_multiplier: moonMult }).eq('id', plantId);
@@ -1161,7 +1162,7 @@ app.post('/harvest', requireAuth, async (req, res) => {
     if (status.status !== 'ready' && status.status !== 'withering') { releaseLock(lockKey); return res.status(400).json({ error: 'No lista o ya podrida' }); }
     let value = status.value; if (blessingState.active) value *= BLESSING_FRUIT_MULTIPLIER;
     const user = await ensureUser(req.userId);
-
+    
     await supabase.from('users_balance').update({ balance: parseFloat(user.balance) + value, total_won: parseFloat(user.total_won || 0) + value }).eq('user_id', req.userId);
     await supabase.from('plants').update({ status: 'dry', last_watered: null, moon_multiplier: 1 }).eq('id', plantId);
     await addHistory(req.userId, 'plant_harvest', value, 'Cosechaste ' + PLANT_LEVELS[plant.level].name, null, null);
@@ -1249,14 +1250,16 @@ app.post('/prediction/watch-ad', requireAuth, async (req, res) => {
   try {
     const now = Math.floor(Date.now() / 1000); const round = await ensurePredictionRound();
     if (!round || round.status !== 'open') { releaseLock(lockKey); return res.status(400).json({ error: 'No hay ronda activa' }); }
-
+    
     await supabase.from('prediction_rounds').update({ ads_pool: parseFloat(round.ads_pool || 0) + PREDICTION_AD_REWARD, total_pool: parseFloat(round.total_pool || 0) + PREDICTION_AD_REWARD }).eq('id', round.id);
     await supabase.from('users_balance').update({ last_prediction_ad: now }).eq('user_id', req.userId);
     await addHistory(req.userId, 'prediction_ad', 0, '📺 Anuncio visto (+5 pool)', null, null);
     releaseLock(lockKey);
     res.json({ success: true, message: '✅ +5 a la pool' });
   } catch (e) { releaseLock(lockKey); res.status(500).json({ error: e.message }); }
-});app.post('/prediction/bet', requireAuth, async (req, res) => {
+});
+
+app.post('/prediction/bet', requireAuth, async (req, res) => {
   const { predictedPrice } = req.body; if (!predictedPrice || predictedPrice <= 0) return res.status(400).json({ error: 'Precio inválido' });
   const lockKey = `pred_${req.userId}`; if (!acquireLock(lockKey)) return res.status(429).json({ error: '⏳ Esperá' });
   try {
@@ -1264,10 +1267,10 @@ app.post('/prediction/watch-ad', requireAuth, async (req, res) => {
     const { data: round } = await supabase.from('prediction_rounds').select('*').eq('round_number', Math.floor(now / PREDICTION_ROUND_DURATION)).maybeSingle();
     if (!round || round.status !== 'open' || now >= round.closes_at - PREDICTION_BLOCK_LAST_SECONDS) { releaseLock(lockKey); return res.status(400).json({ error: 'Ronda cerrada' }); }
     if (!(user.last_prediction_ad >= round.started_at) && !((now - (user.last_prediction_ad || 0)) <= (PREDICTION_ROUND_DURATION / 2))) { releaseLock(lockKey); return res.status(403).json({ error: 'AD_REQUIRED' }); }
-
+    
     const { data: existing } = await supabase.from('predictions').select('id').eq('round_id', round.id).eq('user_id', req.userId).maybeSingle();
     if (existing) { releaseLock(lockKey); return res.status(400).json({ error: 'Ya predijiste' }); }
-
+    
     await supabase.from('predictions').insert({ round_id: round.id, user_id: req.userId, predicted_price: predictedPrice, created_at: now });
     await addHistory(req.userId, 'prediction_bet', 0, `🔮 Predijiste $${predictedPrice} Ronda #${round.round_number}`, null, null);
     releaseLock(lockKey);
@@ -1311,7 +1314,7 @@ app.post('/mines/cashout', requireAuth, async (req, res) => {
 // ==== BOTS TELEGRAM ====
 let bot = null;
 let supportBot = null;
-
+ 
 if (BOT_TOKEN) {
   bot = new TelegramBot(BOT_TOKEN, { polling: true });
   bot.setChatMenuButton({ menu_button: { type: 'web_app', text: '🏛 Jugar Faucet', web_app: { url: MINI_APP_URL } } });
@@ -1353,7 +1356,7 @@ if (SUPPORT_BOT_TOKEN) {
   // 2. Escuchar el comando /reply (para responder a los usuarios)
   supportBot.onText(/\/reply (\d+) (.+)/, async (msg, match) => {
     const adminChatId = msg.chat.id;
-
+    
     // Seguridad: Solo tú (el admin) puedes usar este comando
     if (String(adminChatId) !== String(SUPPORT_CHAT_ID)) return;
 
@@ -1362,7 +1365,7 @@ if (SUPPORT_BOT_TOKEN) {
 
     try {
       await supportBot.sendMessage(targetUserId, `👨‍💻 *Soporte:*\n\n${replyText}`, { parse_mode: 'Markdown' });
-
+      
       // Confirmación para ti
       await supportBot.sendMessage(adminChatId, `✅ Respuesta enviada al usuario ${targetUserId}`, { reply_to_message_id: msg.message_id });
     } catch (e) {
@@ -1441,11 +1444,14 @@ app.put('/social/profile', requireAuth, async (req, res) => {
     const avatarUrl = req.body.avatarUrl == null ? null : String(req.body.avatarUrl).slice(0, 1000);
     if (!displayName) return res.status(400).json({ success: false, error: 'El nombre no puede estar vacío' });
     await socialEnsureProfile(req.user);
-    const { data, error } = await supabase.from('social_profiles').update({ display_name: displayName, bio, avatar_url: avatarUrl }).eq('user_id', req.userId).select('*').single();
+    const { data, error } = await supabase.from('social_profiles').upsert({
+      user_id: req.userId, display_name: displayName, bio, avatar_url: avatarUrl
+    }, { onConflict: 'user_id' }).select('*').single();
     if (error) throw error;
     res.json({ success: true, profile: socialSafeProfile(data) });
   } catch (e) { socialError(res, e); }
 });
+
 // URL de subida firmada: el archivo va directo al bucket privado de escritura vía URL temporal.
 app.post('/social/upload-url', requireAuth, async (req, res) => {
   try {
@@ -1466,7 +1472,9 @@ app.post('/social/upload-url', requireAuth, async (req, res) => {
 app.post('/social/posts', requireAuth, async (req, res) => {
   try {
     const mediaUrl = String(req.body.mediaUrl || '').trim();
-    const mediaType = String(req.body.mediaType || '').toLowerCase();
+    const incomingMediaType = String(req.body.mediaType || '').toLowerCase();
+    const mediaType = incomingMediaType.startsWith('video/') || incomingMediaType === 'video' ? 'video'
+      : (incomingMediaType.startsWith('image/') || incomingMediaType === 'image' ? 'image' : '');
     const description = String(req.body.description || '').trim().slice(0, 2000);
     const storagePath = String(req.body.storagePath || '').trim();
     if (!mediaUrl || !['image', 'video'].includes(mediaType) || !storagePath.startsWith(`${req.userId}/`)) {
@@ -1480,6 +1488,48 @@ app.post('/social/posts', requireAuth, async (req, res) => {
     if (error) throw error;
     res.json({ success: true, post: data });
   } catch (e) { socialError(res, e); }
+});
+
+// Eliminar una publicación propia. No permite borrar publicaciones de otros usuarios.
+app.delete('/social/posts/:postId', requireAuth, async (req, res) => {
+  try {
+    const postId = String(req.params.postId || '').trim();
+    if (!postId) return res.status(400).json({ success: false, error: 'ID de publicación inválido' });
+
+    const { data: post, error: postError } = await supabase
+      .from('social_posts')
+      .select('id,user_id,storage_path')
+      .eq('id', postId)
+      .maybeSingle();
+    if (postError) throw postError;
+    if (!post) return res.status(404).json({ success: false, error: 'La publicación ya no existe' });
+    if (String(post.user_id) !== String(req.userId)) {
+      return res.status(403).json({ success: false, error: 'No puedes eliminar una publicación que no es tuya' });
+    }
+
+    // Limpiar interacciones asociadas antes de eliminar el registro principal.
+    const { error: likesError } = await supabase.from('social_likes').delete().eq('post_id', postId);
+    if (likesError) throw likesError;
+    const { error: commentsError } = await supabase.from('social_comments').delete().eq('post_id', postId);
+    if (commentsError) throw commentsError;
+
+    const { error: deleteError } = await supabase
+      .from('social_posts')
+      .delete()
+      .eq('id', postId)
+      .eq('user_id', req.userId);
+    if (deleteError) throw deleteError;
+
+    // El fallo al retirar el archivo no debe restaurar ni bloquear la eliminación del post.
+    if (post.storage_path && String(post.storage_path).startsWith(`${req.userId}/`)) {
+      const { error: storageError } = await supabase.storage.from(SOCIAL_BUCKET).remove([post.storage_path]);
+      if (storageError) console.warn('[HORUS SOCIAL] No se pudo borrar el archivo del bucket:', storageError.message);
+    }
+
+    return res.json({ success: true, deleted: true, postId });
+  } catch (e) {
+    return socialError(res, e);
+  }
 });
 
 // Feed cronológico; solo devuelve campos necesarios.
@@ -1619,6 +1669,7 @@ app.get('/social/gifts/history', requireAuth, async (req, res) => {
 
 app.get('/social/health', (req, res) => res.json({ success: true, module: 'HORUS SOCIAL', bucket: SOCIAL_BUCKET }));
 
+
 // ==== SERVIDOR ====
 app.listen(process.env.PORT || 3000, () => {
   console.log('Servidor corriendo en puerto', process.env.PORT || 3000);
@@ -1632,7 +1683,7 @@ setInterval(async () => {
   try {
     console.log('⏳ Revisando referidos pendientes de 10 días...');
     const hace10Dias = Math.floor(Date.now() / 1000) - (10 * 24 * 60 * 60); // Tiempo actual menos 10 días
-
+    
     // Buscamos todos los pendientes creados hace 10 días o más
     const { data: pendientes } = await supabase.from('referrals_pending')
         .select('*')
