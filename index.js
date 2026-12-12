@@ -282,6 +282,7 @@ function activateMoon() {
 }
 
 async function notificarLunaLlena() {
+  return;
   if (!bot) return;
   try {
     const { data: usuarios } = await supabase.from('users_balance').select('chat_id').not('chat_id', 'is', null);
@@ -332,6 +333,7 @@ function activateBlessing() {
 }
 
 async function notificarBendicion() {
+  return;
   if (!bot) return;
   try {
     const { data: usuarios } = await supabase.from('users_balance').select('chat_id').not('chat_id', 'is', null);
