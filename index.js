@@ -282,8 +282,7 @@ function activateMoon() {
 }
 
 async function notificarLunaLlena() {
-  return;
-  if (!bot) return; 
+  if (!bot) return;
   try {
     const { data: usuarios } = await supabase.from('users_balance').select('chat_id').not('chat_id', 'is', null);
     if (!usuarios || usuarios.length === 0) return;
@@ -333,7 +332,6 @@ function activateBlessing() {
 }
 
 async function notificarBendicion() {
- return; 
   if (!bot) return;
   try {
     const { data: usuarios } = await supabase.from('users_balance').select('chat_id').not('chat_id', 'is', null);
@@ -1572,7 +1570,20 @@ app.get('/social/feed', requireAuth, async (req, res) => {
     }
     const liked = new Set((myLikes || []).map(x => String(x.post_id)));
     const following = new Set((myFollows || []).map(x => String(x.following_id)));
-    res.json({ success: true, posts: (posts || []).map(p => ({ ...p, creator: socialSafeProfile(profileMap.get(String(p.user_id))), likes: likeCounts.get(String(p.id)) || 0, comments: commentCounts.get(String(p.id)) || 0, giftTotal: giftTotals.get(String(p.id)) || 0, likedByMe: liked.has(String(p.id)), followingByMe: following.has(String(p.user_id)) })) });
+    res.json({
+      success: true,
+      posts: (posts || []).map(p => ({
+        ...p,
+        creator: socialSafeProfile(profileMap.get(String(p.user_id))),
+        likes: likeCounts.get(String(p.id)) || 0,
+        comments: commentCounts.get(String(p.id)) || 0,
+        giftTotal: giftTotals.get(String(p.id)) || 0,
+        likedByMe: liked.has(String(p.id)),
+        followingByMe: following.has(String(p.user_id))
+      })),
+      hasMore: (posts || []).length === limit,
+      nextBefore: (posts || []).length ? posts[posts.length - 1].created_at : null
+    });
   } catch (e) { socialError(res, e); }
 });
 // Publicaciones del usuario autenticado.
