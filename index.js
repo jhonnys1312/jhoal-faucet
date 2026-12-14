@@ -282,7 +282,6 @@ function activateMoon() {
 }
 
 async function notificarLunaLlena() {
-  return;
   if (!bot) return;
   try {
     const { data: usuarios } = await supabase.from('users_balance').select('chat_id').not('chat_id', 'is', null);
@@ -333,7 +332,6 @@ function activateBlessing() {
 }
 
 async function notificarBendicion() {
-  return;
   if (!bot) return;
   try {
     const { data: usuarios } = await supabase.from('users_balance').select('chat_id').not('chat_id', 'is', null);
@@ -1076,6 +1074,34 @@ app.post('/withdraw', requireAuth, async (req, res) => {
     releaseLock(lockKey);
     res.json({ success: true, txHash: tx.hash, explorer: 'https://bscscan.com/tx/' + tx.hash, amount });
   } catch (error) { releaseLock(lockKey); res.status(500).json({ error: error.message }); }
+});
+
+// Historial público de retiros: solo expone los campos necesarios para mostrarlo en HORUS SOCIAL.
+// No requiere autenticación y limita la consulta a los 20 retiros más recientes.
+app.get('/public-withdrawals', async (req, res) => {
+  try {
+    const { data, error } = await supabase
+      .from('withdrawals')
+      .select('user_id, wallet, amount, tx_hash, created_at')
+      .order('created_at', { ascending: false })
+      .limit(20);
+
+    if (error) throw error;
+
+    const withdrawals = (data || []).map((item) => ({
+      user_id: String(item.user_id || ''),
+      wallet: String(item.wallet || ''),
+      amount: item.amount,
+      tx_hash: String(item.tx_hash || ''),
+      created_at: item.created_at
+    }));
+
+    res.set('Cache-Control', 'public, max-age=30');
+    res.json({ success: true, withdrawals });
+  } catch (error) {
+    console.error('Error cargando historial público de retiros:', error);
+    res.status(500).json({ success: false, error: 'No se pudo cargar el historial público de retiros' });
+  }
 });
 
 app.get('/deposit-info', (req, res) => res.json({ success: true, depositWallet: wallet.address, tokenAddress: TOKEN_ADDRESS, minDeposit: 1 }));
